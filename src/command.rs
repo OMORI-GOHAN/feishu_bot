@@ -61,12 +61,15 @@ pub async fn execute_command(
     yqwork_client: &crate::yqwork::client::YqworkClient,
     message: &crate::feishu::message::IncomingMessage,
     command: &ParsedCommand,
+    storage: &crate::storage::Storage,
 ) -> anyhow::Result<()> {
     let mut ctx = CommandContext {
         message,
         feishu_client,
         yqwork_client,
         registry,
+        storage,
+        reply_feedback_id: None,
     };
 
     let contents = match registry.find(&command.name) {
@@ -80,9 +83,17 @@ pub async fn execute_command(
     };
 
     for content in contents {
-        ctx.feishu_client
+        let reciept = ctx
+            .feishu_client
             .reply_message(&ctx.message.message_id, &content)
             .await?;
+
+        // 关联保存机器人发送的消息和对应的反馈id
+        if let Some(feedback_id) = ctx.reply_feedback_id {
+            ctx.storage
+                .save_feedback_message(&ctx.message.chat_id, &reciept.message_id, feedback_id)
+                .await?;
+        }
     }
 
     Ok(())
@@ -94,6 +105,7 @@ pub(crate) async fn process_commands(
     feishu_client: &mut crate::feishu::client::FeishuClient,
     yqwork_client: &crate::yqwork::client::YqworkClient,
     shutdown: &tokio_util::sync::CancellationToken,
+    storage: &crate::storage::Storage,
 ) -> anyhow::Result<()> {
     // 创建并使用指令注册表
     let registry = crate::command::build_registry()?;
@@ -115,7 +127,8 @@ pub(crate) async fn process_commands(
                                 feishu_client,
                                 yqwork_client,
                                 &incoming_message,
-                                &command)
+                                &command,
+                                storage)
                             .await {
                                 eprintln!("错误: {error}");
                             }

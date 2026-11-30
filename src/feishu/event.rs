@@ -1,6 +1,6 @@
 use feishu_ws::{Event, Handler};
 
-use crate::feishu::message::MessageContent;
+use crate::{config, feishu::message::MessageContent};
 
 // 事件处理器
 struct EventPrinter {
@@ -50,6 +50,7 @@ pub async fn listen(
     yqwork_config: &crate::config::YqworkConfig,
     shutdown: &tokio_util::sync::CancellationToken,
     bot_config: &crate::config::BotConfig,
+    database_config: &crate::config::DatabaseConfig,
 ) -> anyhow::Result<()> {
     // 创建长连接客户端
     let ws_config = feishu_ws::Config::new(
@@ -75,7 +76,10 @@ pub async fn listen(
             app_secret: feishu_config.app_secret.clone(),
         })?;
 
+    // 创建工作台客户端
     let yqwork_client = crate::yqwork::client::YqworkClient::new(yqwork_config.clone())?;
+
+    let storage = crate::storage::Storage::open(&database_config.path).await?;
 
     let listener_shutdown = shutdown.child_token();
 
@@ -86,6 +90,7 @@ pub async fn listen(
         &mut feishu_client,
         &yqwork_client,
         &listener_shutdown,
+        &storage,
     );
 
     tokio::pin!(running);

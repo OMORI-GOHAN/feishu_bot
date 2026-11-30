@@ -6,9 +6,11 @@ use crate::{
 };
 
 pub struct FeedbackDetailCommand;
+pub struct FeedbackConfirmCommand;
 
 pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> anyhow::Result<()> {
     registry.register(Box::new(FeedbackDetailCommand))?;
+    registry.register(Box::new(FeedbackConfirmCommand))?;
 
     Ok(())
 }
@@ -27,9 +29,10 @@ impl CommandHandler for FeedbackDetailCommand {
         ctx: &mut CommandContext<'_>,
         args: &str,
     ) -> anyhow::Result<Vec<MessageContent>> {
-        match args.trim().parse::<u32>() {
-            Ok(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
+        match ctx.resolve_feedback_id(args).await? {
+            Some(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
                 Some(feedback) => {
+                    ctx.reply_feedback_id = Some(feedback.id);
                     let replies = ctx.yqwork_client.get_feedback_replies(feedback.id).await?;
                     let text = format_feedback_detail(&feedback, &replies);
 
@@ -39,7 +42,47 @@ impl CommandHandler for FeedbackDetailCommand {
                     text: "未找到该反馈".to_string(),
                 }]),
             },
-            Err(_) => Ok(vec![MessageContent::Text {
+            None => Ok(vec![MessageContent::Text {
+                text: self.usage().to_string(),
+            }]),
+        }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for FeedbackConfirmCommand {
+    fn name(&self) -> &'static str {
+        "确认"
+    }
+
+    fn usage(&self) -> &'static str {
+        "确认 <问题id>：将反馈标记为已确认"
+    }
+
+    async fn handle(
+        &self,
+        ctx: &mut CommandContext<'_>,
+        args: &str,
+    ) -> anyhow::Result<Vec<MessageContent>> {
+        match ctx.resolve_feedback_id(args).await? {
+            Some(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
+                Some(feedback) => {
+                    ctx.reply_feedback_id = Some(feedback.id);
+                    // 更新为已确认状态
+                    let updated_feedback = ctx
+                        .yqwork_client
+                        .update_feedback_status(feedback.id, 1)
+                        .await?;
+
+                    Ok(vec![MessageContent::Text {
+                        text: format!("反馈 #{} 已确认", updated_feedback.id),
+                    }])
+                }
+                None => Ok(vec![MessageContent::Text {
+                    text: "未找到该反馈".to_string(),
+                }]),
+            },
+            None => Ok(vec![MessageContent::Text {
                 text: self.usage().to_string(),
             }]),
         }

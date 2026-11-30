@@ -5,6 +5,8 @@ app_secret = "replace-me"
 [rabbitmq]
 url = "amqp://guest:guest@localhost:5672/%2f"
 queue = "message.feishubot"
+# text为纯文本，feedback为后端反馈JSON
+message_format = "text"
 
 [bot]
 target_chat_id = "oc_example"
@@ -14,3 +16,6 @@ admin_open_ids = []
 base_url = "https://api.work.qnxg.cn"
 user_id = 0
 jwt_secret = ""
+
+[database]
+path = "feishu_bot.db"

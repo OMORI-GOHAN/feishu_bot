@@ -9,10 +9,32 @@ use async_trait::async_trait;
 
 // 指令上下文，用于统一封装、转发指令需要的资料和工具
 pub struct CommandContext<'a> {
-    pub message: &'a IncomingMessage,        // 指令的详细信息
-    pub feishu_client: &'a mut FeishuClient, // 飞书客户端，用于调用飞书接口
-    pub yqwork_client: &'a YqworkClient,     // 易千工作台客户端，用于调用工作台接口
-    pub registry: &'a CommandRegistry,       // 指令注册表，用于查询已有指令等行为
+    pub message: &'a IncomingMessage,         // 指令的详细信息
+    pub feishu_client: &'a mut FeishuClient,  // 飞书客户端，用于调用飞书接口
+    pub yqwork_client: &'a YqworkClient,      // 易千工作台客户端，用于调用工作台接口
+    pub registry: &'a CommandRegistry,        // 指令注册表，用于查询已有指令等行为
+    pub storage: &'a crate::storage::Storage, // 消息与反馈的关联存储
+    pub reply_feedback_id: Option<u32>,       // 本次回复消息关联的id
+}
+
+impl CommandContext<'_> {
+    // 对于包含参数<反馈id>时，优先使用参数，否则尝试从数据库中查询消息关联的id
+    pub async fn resolve_feedback_id(&self, args: &str) -> anyhow::Result<Option<u32>> {
+        if !args.trim().is_empty() {
+            return Ok(args.trim().parse::<u32>().ok());
+        } else {
+            match self.message.parent_message_id.as_deref() {
+                // 判断指令是否引用了之前的消息
+                Some(message_id) => {
+                    // 搜索该引用关联的反馈id
+                    self.storage
+                        .find_feedback_id(&self.message.chat_id, message_id)
+                        .await
+                }
+                None => Ok(None),
+            }
+        }
+    }
 }
 
 // 处理器接口必须实现以下方法：名字，用途，处理行为; 除此以外还默认了两个方法，别名和是否需要管理员权限

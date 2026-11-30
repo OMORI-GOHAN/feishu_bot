@@ -1,6 +1,8 @@
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
+mod message;
+
 // 建立与RabbitMQ的连接
 pub async fn connect(
     config: &crate::config::RabbitMqConfig,
@@ -46,6 +48,8 @@ pub async fn consume(
     feishu_client: &mut crate::feishu::client::FeishuClient,
     chat_id: &str,
     shutdown: &CancellationToken,
+    storage: &crate::storage::Storage,
+    message_format: crate::config::QueueMessageFormat,
 ) -> anyhow::Result<ConsumeExit> {
     // 设置退出事件监听
 
@@ -76,9 +80,16 @@ pub async fn consume(
                                 }
                             },
                         };
-                        // 发送正文
-                        let text = std::str::from_utf8(&delivery.data)?;
-                        feishu_client.send_text(chat_id, text).await?;
+                        // 解析正文及可选的反馈id
+                        let (text, feedback_id) = message::prepare_message(&delivery.data, message_format)?;
+                        let receipt = feishu_client.send_text(chat_id, &text).await?;
+
+                        // 反馈消息保存关联后再ack
+                        if let Some(feedback_id) = feedback_id {
+                            storage
+                                .save_feedback_message(chat_id, &receipt.message_id, feedback_id)
+                                .await?;
+                        }
                         if let Err(error) = delivery
                             .ack(lapin::options::BasicAckOptions::default())
                             .await {

@@ -8,6 +8,8 @@ use tokio_util::sync::CancellationToken;
 pub(crate) async fn run(config: &Config, shutdown: &CancellationToken) -> anyhow::Result<()> {
     // 创建客户端
     let mut feishu_client = FeishuClient::new(config.feishu.clone())?;
+    // 与指令处理共用同一个数据库文件
+    let storage = crate::storage::Storage::open(&config.database.path).await?;
 
     loop {
         // 获取 RabbitMQ 连接与通道
@@ -29,6 +31,8 @@ pub(crate) async fn run(config: &Config, shutdown: &CancellationToken) -> anyhow
                     &mut feishu_client,
                     &config.bot.target_chat_id,
                     shutdown,
+                    &storage,
+                    config.rabbitmq.message_format,
                 )
                 .await; // 保存消费结果
                 consume_result

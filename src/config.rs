@@ -7,6 +7,7 @@ pub struct Config {
     pub rabbitmq: RabbitMqConfig,
     pub bot: BotConfig,
     pub yqwork: YqworkConfig,
+    pub database: DatabaseConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -19,6 +20,16 @@ pub struct FeishuConfig {
 pub struct RabbitMqConfig {
     pub url: String,
     pub queue: String,
+    #[serde(default)]
+    pub message_format: QueueMessageFormat,
+}
+
+#[derive(Deserialize, Default, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueMessageFormat {
+    #[default]
+    Text,
+    Feedback,
 }
 
 #[derive(Deserialize)]
@@ -32,6 +43,11 @@ pub struct YqworkConfig {
     pub base_url: String,
     pub user_id: u32,
     pub jwt_secret: String,
+}
+
+#[derive(Deserialize)]
+pub struct DatabaseConfig {
+    pub path: String,
 }
 
 impl Config {
@@ -71,6 +87,10 @@ impl Config {
 
         if self.yqwork.jwt_secret.trim().is_empty() {
             anyhow::bail!("yqwork.jwt_secret 不能为空")
+        }
+
+        if self.database.path.trim().is_empty() {
+            anyhow::bail!("database.path 不能为空")
         }
 
         Ok(())
