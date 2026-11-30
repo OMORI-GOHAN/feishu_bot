@@ -1,11 +1,11 @@
 use super::framework::{CommandContext, CommandHandler};
-use crate::feishu::message::MessageContent;
+use crate::{command::feedback::FeedbackDetailCommand, feishu::message::MessageContent};
 use async_trait::async_trait;
 
 pub struct PingCommand;
 pub struct HelpCommand;
 
-// 所有指令增加时在这里注册
+// 指令增加时在这里注册
 pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> anyhow::Result<()> {
     registry.register(Box::new(PingCommand))?;
     registry.register(Box::new(HelpCommand))?;

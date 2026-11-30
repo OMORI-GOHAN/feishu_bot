@@ -47,6 +47,7 @@ impl Handler for EventPrinter {
 // 同时运行长连接与指令处理
 pub async fn listen(
     feishu_config: &crate::config::FeishuConfig,
+    yqwork_config: &crate::config::YqworkConfig,
     shutdown: &tokio_util::sync::CancellationToken,
     bot_config: &crate::config::BotConfig,
 ) -> anyhow::Result<()> {
@@ -74,12 +75,18 @@ pub async fn listen(
             app_secret: feishu_config.app_secret.clone(),
         })?;
 
+    let yqwork_client = crate::yqwork::client::YqworkClient::new(yqwork_config.clone())?;
+
     let listener_shutdown = shutdown.child_token();
 
     // 创建两个Future，由下方select同时推动执行
     let running = ws_client.run(&handler, listener_shutdown.cancelled());
-    let commands =
-        crate::command::process_commands(message_rx, &mut feishu_client, &listener_shutdown);
+    let commands = crate::command::process_commands(
+        message_rx,
+        &mut feishu_client,
+        &yqwork_client,
+        &listener_shutdown,
+    );
 
     tokio::pin!(running);
     tokio::pin!(commands);

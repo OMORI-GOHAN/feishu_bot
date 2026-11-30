@@ -1,4 +1,5 @@
 mod basic;
+mod feedback;
 mod framework;
 
 use crate::feishu::message::MessageContent;
@@ -15,6 +16,7 @@ pub struct ParsedCommand {
 pub(crate) fn build_registry() -> anyhow::Result<CommandRegistry> {
     let mut registry = CommandRegistry::new();
     basic::register_commands(&mut registry)?;
+    feedback::register_commands(&mut registry)?;
     Ok(registry)
 }
 
@@ -55,13 +57,15 @@ pub fn parse_command(text: &str) -> Option<ParsedCommand> {
 // 查询注册表，调用对应的处理器
 pub async fn execute_command(
     registry: &CommandRegistry,
-    client: &mut crate::feishu::client::FeishuClient,
+    feishu_client: &mut crate::feishu::client::FeishuClient,
+    yqwork_client: &crate::yqwork::client::YqworkClient,
     message: &crate::feishu::message::IncomingMessage,
     command: &ParsedCommand,
 ) -> anyhow::Result<()> {
     let mut ctx = CommandContext {
         message,
-        client,
+        feishu_client,
+        yqwork_client,
         registry,
     };
 
@@ -76,7 +80,7 @@ pub async fn execute_command(
     };
 
     for content in contents {
-        ctx.client
+        ctx.feishu_client
             .reply_message(&ctx.message.message_id, &content)
             .await?;
     }
@@ -88,6 +92,7 @@ pub async fn execute_command(
 pub(crate) async fn process_commands(
     mut message_rx: tokio::sync::mpsc::Receiver<crate::feishu::message::IncomingMessage>,
     feishu_client: &mut crate::feishu::client::FeishuClient,
+    yqwork_client: &crate::yqwork::client::YqworkClient,
     shutdown: &tokio_util::sync::CancellationToken,
 ) -> anyhow::Result<()> {
     // 创建并使用指令注册表
@@ -108,6 +113,7 @@ pub(crate) async fn process_commands(
                             if let Err(error) = crate::command::execute_command(
                                 &registry,
                                 feishu_client,
+                                yqwork_client,
                                 &incoming_message,
                                 &command)
                             .await {

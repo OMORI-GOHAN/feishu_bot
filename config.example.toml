@@ -9,3 +9,8 @@ queue = "message.feishubot"
 [bot]
 target_chat_id = "oc_example"
 admin_open_ids = []
+
+[yqwork]
+base_url = "https://api.work.qnxg.cn"
+user_id = 0
+jwt_secret = ""

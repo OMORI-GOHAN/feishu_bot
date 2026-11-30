@@ -3,6 +3,7 @@ mod command;
 mod config;
 mod feishu;
 mod queue;
+mod yqwork;
 
 use config::Config;
 use std::path::Path;
@@ -19,7 +20,7 @@ async fn main() -> anyhow::Result<()> {
 
     // 运行业务函数
     let relay = app::run(&config, &shutdown);
-    let events = feishu::event::listen(&config.feishu, &shutdown, &config.bot);
+    let events = feishu::event::listen(&config.feishu, &config.yqwork, &shutdown, &config.bot);
 
     tokio::pin!(relay);
     tokio::pin!(events);

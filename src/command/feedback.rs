@@ -1,0 +1,81 @@
+use async_trait::async_trait;
+
+use crate::{
+    command::framework::{CommandContext, CommandHandler},
+    feishu::message::MessageContent,
+};
+
+pub struct FeedbackDetailCommand;
+
+pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> anyhow::Result<()> {
+    registry.register(Box::new(FeedbackDetailCommand))?;
+
+    Ok(())
+}
+
+#[async_trait]
+impl CommandHandler for FeedbackDetailCommand {
+    fn name(&self) -> &'static str {
+        "查看"
+    }
+
+    fn usage(&self) -> &'static str {
+        "查看 <问题id>：查看反馈详情和回复记录"
+    }
+    async fn handle(
+        &self,
+        ctx: &mut CommandContext<'_>,
+        args: &str,
+    ) -> anyhow::Result<Vec<MessageContent>> {
+        match args.trim().parse::<u32>() {
+            Ok(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
+                Some(feedback) => {
+                    let replies = ctx.yqwork_client.get_feedback_replies(feedback.id).await?;
+                    let text = format_feedback_detail(&feedback, &replies);
+
+                    Ok(vec![MessageContent::Text { text }])
+                }
+                None => Ok(vec![MessageContent::Text {
+                    text: "未找到该反馈".to_string(),
+                }]),
+            },
+            Err(_) => Ok(vec![MessageContent::Text {
+                text: self.usage().to_string(),
+            }]),
+        }
+    }
+}
+
+fn format_feedback_detail(
+    feedback: &crate::yqwork::models::FeedbackDetail,
+    replies: &[crate::yqwork::models::FeedbackReply],
+) -> String {
+    let mut text = format!(
+        "#{}\n学号：{}\n时间：{}\n描述：{}\n\n--- 回复列表 ---",
+        feedback.id,
+        feedback.stu_id.as_deref().unwrap_or("未提供"),
+        feedback.created_at.format("%Y-%m-%d %H:%M:%S"),
+        feedback.desc,
+    );
+
+    if replies.is_empty() {
+        text.push_str("\n暂无回复");
+    }
+
+    let mut ordered_replies: Vec<_> = replies.iter().collect();
+    ordered_replies.sort_by_key(|reply| (reply.created_at, reply.id));
+
+    for reply in ordered_replies {
+        text.push_str(&format!(
+            "\n[回复] {}: {}",
+            reply.created_at.format("%Y-%m-%d %H:%M"),
+            reply.msg.as_deref().unwrap_or(""),
+        ));
+    }
+
+    if feedback.img_url.is_some() {
+        text.push_str("\n\n（含有图片）");
+    }
+
+    text
+}

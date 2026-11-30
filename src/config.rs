@@ -6,6 +6,7 @@ pub struct Config {
     pub feishu: FeishuConfig,
     pub rabbitmq: RabbitMqConfig,
     pub bot: BotConfig,
+    pub yqwork: YqworkConfig,
 }
 
 #[derive(Deserialize, Clone)]
@@ -24,6 +25,13 @@ pub struct RabbitMqConfig {
 pub struct BotConfig {
     pub target_chat_id: String,
     pub admin_open_ids: Vec<String>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct YqworkConfig {
+    pub base_url: String,
+    pub user_id: u32,
+    pub jwt_secret: String,
 }
 
 impl Config {
@@ -55,6 +63,14 @@ impl Config {
 
         if self.bot.target_chat_id.trim().is_empty() {
             anyhow::bail!("bot.target_chat_id 不能为空");
+        }
+
+        if self.yqwork.base_url.trim().is_empty() {
+            anyhow::bail!("yqwork.base_url 不能为空");
+        }
+
+        if self.yqwork.jwt_secret.trim().is_empty() {
+            anyhow::bail!("yqwork.jwt_secret 不能为空")
         }
 
         Ok(())

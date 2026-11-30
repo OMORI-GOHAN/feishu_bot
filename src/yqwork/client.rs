@@ -1,0 +1,88 @@
+pub struct YqworkClient {
+    http: reqwest::Client, // 复用HTTP连接
+    config: crate::config::YqworkConfig,
+}
+
+impl YqworkClient {
+    pub fn new(config: crate::config::YqworkConfig) -> anyhow::Result<Self> {
+        // 建立易千工作台客户端
+        let http_client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?;
+
+        Ok(Self {
+            http: http_client,
+            config,
+        })
+    }
+
+    pub async fn get_feedback_detail(
+        &self,
+        id: u32,
+    ) -> anyhow::Result<Option<super::models::FeedbackDetail>> {
+        let token = super::auth::generate_token(&self.config)?;
+
+        let url = format!(
+            "{}/feedback/{id}",
+            self.config.base_url.trim_end_matches('/')
+        );
+
+        // 获得响应并解析，得到工作台业务响应
+        let response = self
+            .http
+            .get(url)
+            .header("Authorization", token)
+            .send()
+            .await?
+            .error_for_status()?;
+        let response = response
+            .json::<super::models::ApiResponse<super::models::FeedbackDetail>>()
+            .await?;
+
+        if response.code != 200 {
+            anyhow::bail!(
+                "工作台业务出现错误，错误码：{}; {}",
+                response.code,
+                response.msg
+            );
+        }
+        Ok(response.data)
+    }
+
+    // 查看已回复的反馈的回复详情
+    pub async fn get_feedback_replies(
+        &self,
+        id: u32,
+    ) -> anyhow::Result<Vec<super::models::FeedbackReply>> {
+        let token = super::auth::generate_token(&self.config)?;
+
+        let url = format!(
+            "{}/feedback/{id}/msg",
+            self.config.base_url.trim_end_matches('/')
+        );
+
+        // 获得响应并解析，得到工作台业务响应
+        let response = self
+            .http
+            .get(url)
+            .header("Authorization", token)
+            .send()
+            .await?
+            .error_for_status()?;
+        let response = response
+            .json::<super::models::ApiResponse<Vec<super::models::FeedbackReply>>>()
+            .await?;
+
+        if response.code != 200 {
+            anyhow::bail!(
+                "工作台业务出现错误，错误码：{}; {}",
+                response.code,
+                response.msg
+            );
+        }
+        response
+            .data
+            .ok_or_else(|| anyhow::anyhow!("回复列表响应缺少data"))
+    }
+}
