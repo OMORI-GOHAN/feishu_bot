@@ -37,6 +37,26 @@ impl CommandContext<'_> {
         }
         Ok(args.trim().parse::<u32>().ok())
     }
+
+    // 将潜在的快捷回复解析为正文
+    pub async fn resolve_fast_reply_content(
+        &self,
+        content: &str,
+    ) -> anyhow::Result<Option<String>> {
+        let candidate = content.trim();
+
+        match candidate.strip_prefix('#') {
+            Some(id) => {
+                // id 不为空且不包含空格
+                if !id.is_empty() && !id.chars().any(char::is_whitespace) {
+                    let content_result = self.storage.find_fast_reply(id).await;
+                    return content_result;
+                }
+            }
+            None => {}
+        }
+        Ok(Some(content.to_string()))
+    }
 }
 
 // 处理器接口必须实现以下方法：名字，用途，处理行为; 除此以外还默认了两个方法，别名和是否需要管理员权限

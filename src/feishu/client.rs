@@ -99,6 +99,17 @@ impl FeishuClient {
         let access_token = self.get_access_token().await?;
         crate::feishu::message::reply_message(&self.http, &access_token, message_id, content).await
     }
+
+    // 调用图片上传
+    pub async fn upload_image(&mut self, image_data: Vec<u8>) -> anyhow::Result<String> {
+        let access_token = self.get_access_token().await?;
+        crate::feishu::image::upload_image(&self.http, &access_token, image_data).await
+    }
+
+    // 下载图片
+    pub async fn download_image(&self, url: &str) -> anyhow::Result<Vec<u8>> {
+        super::image::download_image(&self.http, url).await
+    }
 }
 
 #[cfg(test)]

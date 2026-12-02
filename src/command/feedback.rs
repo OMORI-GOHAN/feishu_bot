@@ -9,12 +9,14 @@ pub struct FeedbackDetailCommand;
 pub struct FeedbackConfirmCommand;
 pub struct FeedbackReplyCommand;
 pub struct FeedbackResolveCommand;
+pub struct FeedbackImageCommand;
 
 pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> anyhow::Result<()> {
     registry.register(Box::new(FeedbackDetailCommand))?;
     registry.register(Box::new(FeedbackConfirmCommand))?;
     registry.register(Box::new(FeedbackReplyCommand))?;
     registry.register(Box::new(FeedbackResolveCommand))?;
+    registry.register(Box::new(FeedbackImageCommand))?;
 
     Ok(())
 }
@@ -125,8 +127,20 @@ impl CommandHandler for FeedbackReplyCommand {
         match feedback_id {
             Some(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
                 Some(feedback) => {
+                    // 尝试解析快捷回复
+                    let content = match ctx.resolve_fast_reply_content(content).await? {
+                        Some(content) => content,
+                        None => {
+                            // 若未成功找到快捷回复，则直接return跳过后续的操作，直接发送提示消息
+                            return Ok(vec![MessageContent::Text {
+                                text: "未找到该快捷回复，请使用 [回复列表] 查看可用的快捷回复"
+                                    .to_string(),
+                            }]);
+                        }
+                    };
+
                     ctx.yqwork_client
-                        .add_feedback_reply(feedback.id, content)
+                        .add_feedback_reply(feedback.id, content.as_str())
                         .await?;
 
                     let replies = ctx.yqwork_client.get_feedback_replies(feedback.id).await?;
@@ -177,9 +191,21 @@ impl CommandHandler for FeedbackResolveCommand {
         match feedback_id {
             Some(id) => match ctx.yqwork_client.get_feedback_detail(id).await? {
                 Some(feedback) => {
+                    // 尝试解析快捷回复 (这里如果参数里不含快捷回复的"#"，则也会正常把回复内容传进content里，我知道这里看起来有点蠢，但是我懒得改了)
+                    let content = match ctx.resolve_fast_reply_content(content).await? {
+                        Some(content) => content,
+                        None => {
+                            // 若未成功找到快捷回复，则直接return跳过后续的操作，直接发送提示消息
+                            return Ok(vec![MessageContent::Text {
+                                text: "未找到该快捷回复，请使用 [回复列表] 查看可用的快捷回复"
+                                    .to_string(),
+                            }]);
+                        }
+                    };
+
                     if !content.is_empty() {
                         ctx.yqwork_client
-                            .add_feedback_reply(feedback.id, content)
+                            .add_feedback_reply(feedback.id, content.as_str())
                             .await?;
                     }
 
@@ -201,6 +227,54 @@ impl CommandHandler for FeedbackResolveCommand {
                     text: "未找到该反馈".to_string(),
                 }]),
             },
+            None => Ok(vec![MessageContent::Text {
+                text: self.usage().to_string(),
+            }]),
+        }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for FeedbackImageCommand {
+    fn name(&self) -> &'static str {
+        "图片"
+    }
+
+    fn usage(&self) -> &'static str {
+        "图片 [问题id]: 查看反馈附图"
+    }
+
+    async fn handle(
+        &self,
+        ctx: &mut CommandContext<'_>,
+        args: &str,
+    ) -> anyhow::Result<Vec<MessageContent>> {
+        match ctx.resolve_feedback_id(args).await? {
+            Some(id) => {
+                // 根据当前得到的反馈id查找反馈
+                match ctx.yqwork_client.get_feedback_detail(id).await? {
+                    Some(feedback) => {
+                        // 检查反馈的图片url
+                        match feedback.img_url.as_deref() {
+                            Some(url) => {
+                                // 这里在干什么可以参考 /feishu/image.rs/第十行的注释
+                                let image_data = ctx.feishu_client.download_image(url).await?;
+                                let image_key = ctx.feishu_client.upload_image(image_data).await?;
+
+                                ctx.reply_feedback_id = Some(feedback.id);
+
+                                Ok(vec![MessageContent::Image { image_key }])
+                            }
+                            None => Ok(vec![MessageContent::Text {
+                                text: "该反馈没有附加图片".to_string(),
+                            }]),
+                        }
+                    }
+                    None => Ok(vec![MessageContent::Text {
+                        text: "未找到该反馈".to_string(),
+                    }]),
+                }
+            }
             None => Ok(vec![MessageContent::Text {
                 text: self.usage().to_string(),
             }]),
