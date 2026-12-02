@@ -119,4 +119,41 @@ impl YqworkClient {
             .data
             .ok_or_else(|| anyhow::anyhow!("更新反馈状态响应缺少 data"))
     }
+
+    // 调用工作台回复API
+    pub async fn add_feedback_reply(&self, id: u32, content: &str) -> anyhow::Result<u32> {
+        // 添加反馈回复，返回回复记录id
+        let token = super::auth::generate_token(&self.config)?;
+
+        let url = format!(
+            "{}/feedback/{id}/msg",
+            self.config.base_url.trim_end_matches('/')
+        );
+
+        // 获得响应并解析，得到工作台业务响应
+        let response = self
+            .http
+            .post(url)
+            .header("Authorization", token)
+            .json(&serde_json::json!({
+                "typ": "comment",
+                "msg": content,
+            }))
+            .send()
+            .await?
+            .error_for_status()?;
+        let response = response.json::<super::models::ApiResponse<u32>>().await?;
+
+        if response.code != 200 {
+            anyhow::bail!(
+                "工作台业务出现错误，错误码：{}; {}",
+                response.code,
+                response.msg
+            );
+        }
+
+        response
+            .data
+            .ok_or_else(|| anyhow::anyhow!("新增反馈回复时,响应缺少data"))
+    }
 }

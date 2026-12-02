@@ -1,4 +1,5 @@
 mod basic;
+mod fast_reply;
 mod feedback;
 mod framework;
 
@@ -17,6 +18,8 @@ pub(crate) fn build_registry() -> anyhow::Result<CommandRegistry> {
     let mut registry = CommandRegistry::new();
     basic::register_commands(&mut registry)?;
     feedback::register_commands(&mut registry)?;
+    fast_reply::register_commands(&mut registry)?;
+
     Ok(registry)
 }
 

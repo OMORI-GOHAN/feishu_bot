@@ -18,22 +18,24 @@ pub struct CommandContext<'a> {
 }
 
 impl CommandContext<'_> {
-    // 对于包含参数<反馈id>时，优先使用参数，否则尝试从数据库中查询消息关联的id
+    // 返回指令指定的反馈ID,优先使用用户引用的消息所关联的反馈ID
     pub async fn resolve_feedback_id(&self, args: &str) -> anyhow::Result<Option<u32>> {
-        if !args.trim().is_empty() {
-            return Ok(args.trim().parse::<u32>().ok());
-        } else {
-            match self.message.parent_message_id.as_deref() {
-                // 判断指令是否引用了之前的消息
-                Some(message_id) => {
-                    // 搜索该引用关联的反馈id
-                    self.storage
-                        .find_feedback_id(&self.message.chat_id, message_id)
-                        .await
+        match self.message.parent_message_id.as_deref() {
+            // 判断指令是否引用了之前的消息
+            Some(message_id) => {
+                // 搜索该引用关联的反馈id
+                let feedback_id = self
+                    .storage
+                    .find_feedback_id(&self.message.chat_id, message_id)
+                    .await?;
+
+                if let Some(id) = feedback_id {
+                    return Ok(Some(id));
                 }
-                None => Ok(None),
             }
+            None => {}
         }
+        Ok(args.trim().parse::<u32>().ok())
     }
 }
 
