@@ -156,4 +156,44 @@ impl YqworkClient {
             .data
             .ok_or_else(|| anyhow::anyhow!("新增反馈回复时,响应缺少data"))
     }
+
+    // 获取指定状态的反馈列表
+    pub async fn get_feedback_list(
+        &self,
+        status: u32,
+        page: u32,
+        page_size: u32,
+    ) -> anyhow::Result<super::models::FeedbackPage> {
+        if page == 0 || page_size == 0 {
+            anyhow::bail!("查询反馈列表时page和page_size不能为0");
+        }
+
+        let token = super::auth::generate_token(&self.config)?;
+
+        let url = format!("{}/feedback", self.config.base_url.trim_end_matches('/'));
+
+        // 获得响应并解析，得到工作台业务响应
+        let response = self
+            .http
+            .get(url)
+            .query(&[("status", status), ("page", page), ("pageSize", page_size)])
+            .header("Authorization", token)
+            .send()
+            .await?
+            .error_for_status()?;
+        let response = response
+            .json::<super::models::ApiResponse<super::models::FeedbackPage>>()
+            .await?;
+
+        if response.code != 200 {
+            anyhow::bail!(
+                "工作台业务出现错误，错误码：{}; {}",
+                response.code,
+                response.msg
+            );
+        }
+        response
+            .data
+            .ok_or_else(|| anyhow::anyhow!("反馈列表响应缺少data"))
+    }
 }

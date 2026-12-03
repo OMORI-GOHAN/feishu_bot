@@ -55,7 +55,8 @@ impl CommandHandler for HelpCommand {
         _args: &str,
     ) -> anyhow::Result<Vec<MessageContent>> {
         let text = ctx.registry.help_text();
-        let message_content = MessageContent::Text { text };
+        let card = crate::feishu::card::text_card("帮助", &text)?;
+        let message_content = MessageContent::Card(card);
         Ok(vec![message_content])
     }
 }

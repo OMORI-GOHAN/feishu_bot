@@ -30,3 +30,10 @@ pub struct FeedbackReply {
     pub feedback_id: u32,                  // 所属问题id
     pub created_at: chrono::NaiveDateTime, // 回复时间
 }
+
+// 反馈概览
+#[derive(serde::Deserialize)]
+pub struct FeedbackPage {
+    pub count: u32,                // 符合筛选条件的总反馈数
+    pub rows: Vec<FeedbackDetail>, // 当前页的反馈
+}

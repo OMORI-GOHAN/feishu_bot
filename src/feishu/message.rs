@@ -24,6 +24,7 @@ pub struct MessageReceipt {
 pub enum MessageContent {
     Text { text: String },
     Image { image_key: String },
+    Card(serde_json::Value),
 }
 
 // 收到的文字消息
@@ -33,6 +34,13 @@ pub struct IncomingMessage {
     pub sender_open_id: String,            // 发送者id
     pub text: String,                      // 正文
     pub parent_message_id: Option<String>, // 被回复时引用的消息的id
+}
+
+// 更新消息
+#[derive(Deserialize)]
+pub struct UpdateMessageResponse {
+    pub code: i32,   // 业务结果
+    pub msg: String, // 结果说明
 }
 
 // 构造请求
@@ -116,6 +124,7 @@ pub async fn reply_message(
     let msg_type = match content {
         MessageContent::Image { .. } => "image",
         MessageContent::Text { .. } => "text",
+        MessageContent::Card(_) => "interactive",
     };
 
     // 序列化MessageContent
@@ -164,4 +173,45 @@ pub async fn reply_message(
     };
 
     Ok(message_receipt)
+}
+
+pub async fn update_card(
+    client: &reqwest::Client,
+    access_token: &str,
+    message_id: &str,
+    card: &serde_json::Value,
+) -> anyhow::Result<()> {
+    if message_id.trim().is_empty() {
+        anyhow::bail!("更新卡片时目标消息id为空");
+    }
+
+    // 序列化卡片内容
+    let content = serde_json::to_string(card)?;
+    // 序列化请求正文
+    let request = serde_json::json!({
+        "content": content
+    });
+
+    let url = format!("https://open.feishu.cn/open-apis/im/v1/messages/{message_id}");
+
+    let response = client
+        .patch(url)
+        .bearer_auth(access_token)
+        .json(&request)
+        .send()
+        .await?
+        .error_for_status()?;
+
+    // 解析响应
+    let update_message_response = response.json::<UpdateMessageResponse>().await?;
+
+    if update_message_response.code != 0 {
+        anyhow::bail!(
+            "卡片更新发送失败，错误码{}，原因{}",
+            update_message_response.code,
+            update_message_response.msg
+        );
+    }
+
+    Ok(())
 }

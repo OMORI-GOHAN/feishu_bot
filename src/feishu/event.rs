@@ -7,12 +7,47 @@ struct EventPrinter {
     // 目标群id
     target_chat_id: String,
     // 指令消息发送端
-    message_tx: tokio::sync::mpsc::Sender<super::message::IncomingMessage>,
+    message_tx: tokio::sync::mpsc::Sender<IncomingEvent>,
+}
+
+// 转交给业务处理的事件
+pub(crate) enum IncomingEvent {
+    Message(super::message::IncomingMessage),
+    CardAction(super::card::IncomingCardAction),
 }
 
 // 处理事件与连接状态
 impl Handler for EventPrinter {
+    // 处理每一次监听到的事件
     fn on_event(&self, event: Event) {
+        // 检查卡片按钮回调
+        match parse_card_action(&event) {
+            Ok(Some(incoming_action)) => {
+                if incoming_action.chat_id != self.target_chat_id {
+                    return;
+                }
+                println!(
+                    "message_id: {0}, chat_id: {1}, sender_open_id: {2}, action: {3:?}",
+                    incoming_action.message_id,
+                    incoming_action.chat_id,
+                    incoming_action.sender_open_id,
+                    incoming_action.action
+                );
+                if let Err(error) = self
+                    .message_tx
+                    .try_send(IncomingEvent::CardAction(incoming_action))
+                {
+                    eprintln!("动作转交指令处理失败: {error}");
+                }
+                return;
+            }
+            Ok(None) => {}
+            Err(error) => {
+                eprintln!("出现错误: {:?}", error);
+                return;
+            }
+        }
+
         match parse_message(&event) {
             Ok(Some(incoming_message)) => {
                 // 忽略其他群的消息
@@ -28,7 +63,10 @@ impl Handler for EventPrinter {
                     incoming_message.parent_message_id,
                 );
                 // 转交消息，通道满或关闭时丢弃并记录错误
-                if let Err(error) = self.message_tx.try_send(incoming_message) {
+                if let Err(error) = self
+                    .message_tx
+                    .try_send(IncomingEvent::Message(incoming_message))
+                {
                     eprintln!("消息转交指令处理失败： {error}");
                 }
             }
@@ -60,8 +98,7 @@ pub async fn listen(
     let ws_client = feishu_ws::Client::new(ws_config)?;
 
     // 用内部通道转交消息，最多暂存32条
-    let (message_tx, message_rx) =
-        tokio::sync::mpsc::channel::<super::message::IncomingMessage>(32);
+    let (message_tx, message_rx) = tokio::sync::mpsc::channel::<IncomingEvent>(32);
 
     // 创建处理器
     let handler = EventPrinter {
@@ -85,7 +122,7 @@ pub async fn listen(
 
     // 创建两个Future，由下方select同时推动执行
     let running = ws_client.run(&handler, listener_shutdown.cancelled());
-    let commands = crate::command::process_commands(
+    let commands = process_events(
         message_rx,
         &mut feishu_client,
         &yqwork_client,
@@ -171,6 +208,9 @@ fn parse_message(event: &Event) -> anyhow::Result<Option<super::message::Incomin
                         MessageContent::Image { .. } => {
                             anyhow::bail!("消息正文识别为文字，却试图输出图片");
                         }
+                        MessageContent::Card(_) => {
+                            anyhow::bail!("消息正文识别为文字，却试图输出卡片");
+                        }
                     };
                     let incoming_message = super::message::IncomingMessage {
                         message_id: message_id.to_owned(),
@@ -188,5 +228,103 @@ fn parse_message(event: &Event) -> anyhow::Result<Option<super::message::Incomin
             }
         }
         _ => Ok(None),
+    }
+}
+
+// 解析按钮行为
+fn parse_card_action(event: &Event) -> anyhow::Result<Option<super::card::IncomingCardAction>> {
+    if event.event_type() != Some("card.action.trigger") {
+        return Ok(None);
+    }
+
+    // 获取
+    let message_id = event
+        .payload
+        .pointer("/event/context/open_message_id")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| anyhow::anyhow!("卡片回调缺少message_id"))?
+        .to_string();
+
+    let chat_id = event
+        .payload
+        .pointer("/event/context/open_chat_id")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| anyhow::anyhow!("卡片回调缺少chat_id"))?
+        .to_string();
+
+    let sender_open_id = event
+        .payload
+        .pointer("/event/operator/open_id")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| anyhow::anyhow!("卡片回调缺少open_id"))?
+        .to_string();
+
+    let value = event
+        .payload
+        .pointer("/event/action/value")
+        .ok_or_else(|| anyhow::anyhow!("卡片回调缺少value"))?;
+
+    let action: super::card::CardAction = serde_json::from_value(value.clone())?;
+
+    let incoming_action = super::card::IncomingCardAction {
+        message_id,
+        chat_id,
+        sender_open_id,
+        action,
+    };
+
+    Ok(Some(incoming_action))
+}
+
+// 依次接收监听到的事件并执行指令
+pub(crate) async fn process_events(
+    mut message_rx: tokio::sync::mpsc::Receiver<IncomingEvent>,
+    feishu_client: &mut crate::feishu::client::FeishuClient,
+    yqwork_client: &crate::yqwork::client::YqworkClient,
+    shutdown: &tokio_util::sync::CancellationToken,
+    storage: &crate::storage::Storage,
+) -> anyhow::Result<()> {
+    // 创建并使用指令注册表
+    let registry = crate::command::build_registry()?;
+
+    loop {
+        tokio::select! {
+            // 同时就绪时优先停止
+            biased;
+
+            _ = shutdown.cancelled() => {
+                return Ok(());
+            }
+            item = message_rx.recv() => {
+                match item {
+                    Some(IncomingEvent::Message(incoming_message)) => {
+                        if let Some(command) = crate::command::parse_command(&incoming_message.text) {
+                            if let Err(error) = crate::command::execute_command(
+                                &registry,
+                                feishu_client,
+                                yqwork_client,
+                                &incoming_message,
+                                &command,
+                                storage)
+                            .await {
+                                eprintln!("错误: {error}");
+                            }
+                        }
+                    },
+                    Some(IncomingEvent::CardAction(incoming_action)) => {
+                        if let Err(error) = super::card::handle_card_action(
+                            &incoming_action,
+                            feishu_client,
+                            yqwork_client)
+                        .await {
+                            eprintln!("错误：{error}");
+                        }
+                    },
+                    None => {
+                        anyhow::bail!("内部消息通道已关闭");
+                    }
+                }
+            }
+        }
     }
 }

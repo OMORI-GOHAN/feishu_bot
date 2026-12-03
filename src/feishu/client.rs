@@ -100,6 +100,15 @@ impl FeishuClient {
         crate::feishu::message::reply_message(&self.http, &access_token, message_id, content).await
     }
 
+    pub async fn update_card(
+        &mut self,
+        message_id: &str,
+        card: &serde_json::Value,
+    ) -> anyhow::Result<()> {
+        let access_token = self.get_access_token().await?;
+        crate::feishu::message::update_card(&self.http, &access_token, message_id, card).await
+    }
+
     // 调用图片上传
     pub async fn upload_image(&mut self, image_data: Vec<u8>) -> anyhow::Result<String> {
         let access_token = self.get_access_token().await?;

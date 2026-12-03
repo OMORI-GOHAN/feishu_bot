@@ -10,6 +10,7 @@ pub struct FeedbackConfirmCommand;
 pub struct FeedbackReplyCommand;
 pub struct FeedbackResolveCommand;
 pub struct FeedbackImageCommand;
+pub struct FeedbackListCommand;
 
 pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> anyhow::Result<()> {
     registry.register(Box::new(FeedbackDetailCommand))?;
@@ -17,6 +18,7 @@ pub fn register_commands(registry: &mut super::framework::CommandRegistry) -> an
     registry.register(Box::new(FeedbackReplyCommand))?;
     registry.register(Box::new(FeedbackResolveCommand))?;
     registry.register(Box::new(FeedbackImageCommand))?;
+    registry.register(Box::new(FeedbackListCommand))?;
 
     Ok(())
 }
@@ -279,6 +281,35 @@ impl CommandHandler for FeedbackImageCommand {
                 text: self.usage().to_string(),
             }]),
         }
+    }
+}
+
+#[async_trait]
+impl CommandHandler for FeedbackListCommand {
+    fn name(&self) -> &'static str {
+        "反馈列表"
+    }
+
+    fn usage(&self) -> &'static str {
+        "反馈列表：以列表形式查看反馈"
+    }
+
+    async fn handle(
+        &self,
+        ctx: &mut CommandContext<'_>,
+        _args: &str,
+    ) -> anyhow::Result<Vec<MessageContent>> {
+        let status = 3;
+        let page = 1;
+        let page_size = 5;
+
+        let feedbacks = ctx
+            .yqwork_client
+            .get_feedback_list(status, page, page_size)
+            .await?;
+        let card = crate::feishu::card::feedback_list_card(&feedbacks, status, page, page_size)?;
+
+        Ok(vec![MessageContent::Card(card)])
     }
 }
 
