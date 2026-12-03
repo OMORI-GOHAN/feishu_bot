@@ -80,9 +80,9 @@ pub async fn consume(
                                 }
                             },
                         };
-                        // 解析正文及可选的反馈id
-                        let (text, feedback_id) = message::prepare_message(&delivery.data, message_format)?;
-                        let receipt = feishu_client.send_text(chat_id, &text).await?;
+                        // 解析消息内容及可选的反馈id
+                        let (content, feedback_id) = message::prepare_message(&delivery.data, message_format)?;
+                        let receipt = feishu_client.send_message(chat_id, &content).await?;
 
                         // 反馈消息保存关联后再ack
                         if let Some(feedback_id) = feedback_id {

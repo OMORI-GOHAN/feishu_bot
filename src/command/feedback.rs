@@ -43,9 +43,9 @@ impl CommandHandler for FeedbackDetailCommand {
                 Some(feedback) => {
                     ctx.reply_feedback_id = Some(feedback.id);
                     let replies = ctx.yqwork_client.get_feedback_replies(feedback.id).await?;
-                    let text = format_feedback_detail(&feedback, &replies);
+                    let card = crate::feishu::card::feedback_detail_card(&feedback, &replies)?;
 
-                    Ok(vec![MessageContent::Text { text }])
+                    Ok(vec![MessageContent::Card(card)])
                 }
                 None => Ok(vec![MessageContent::Text {
                     text: "未找到该反馈".to_string(),
@@ -146,10 +146,10 @@ impl CommandHandler for FeedbackReplyCommand {
                         .await?;
 
                     let replies = ctx.yqwork_client.get_feedback_replies(feedback.id).await?;
-                    let text = format_feedback_detail(&feedback, &replies);
+                    let card = crate::feishu::card::feedback_detail_card(&feedback, &replies)?;
 
                     ctx.reply_feedback_id = Some(feedback.id);
-                    Ok(vec![MessageContent::Text { text }])
+                    Ok(vec![MessageContent::Card(card)])
                 }
                 None => Ok(vec![MessageContent::Text {
                     text: "未找到该反馈".to_string(),
@@ -220,10 +220,11 @@ impl CommandHandler for FeedbackResolveCommand {
                         .yqwork_client
                         .get_feedback_replies(updated_feedback.id)
                         .await?;
-                    let text = format_feedback_detail(&updated_feedback, &replies);
+                    let card =
+                        crate::feishu::card::feedback_detail_card(&updated_feedback, &replies)?;
 
                     ctx.reply_feedback_id = Some(updated_feedback.id);
-                    Ok(vec![MessageContent::Text { text }])
+                    Ok(vec![MessageContent::Card(card)])
                 }
                 None => Ok(vec![MessageContent::Text {
                     text: "未找到该反馈".to_string(),
@@ -256,21 +257,18 @@ impl CommandHandler for FeedbackImageCommand {
                 // 根据当前得到的反馈id查找反馈
                 match ctx.yqwork_client.get_feedback_detail(id).await? {
                     Some(feedback) => {
-                        // 检查反馈的图片url
-                        match feedback.img_url.as_deref() {
-                            Some(url) => {
-                                // 这里在干什么可以参考 /feishu/image.rs/第十行的注释
-                                let image_data = ctx.feishu_client.download_image(url).await?;
-                                let image_key = ctx.feishu_client.upload_image(image_data).await?;
+                        let content = crate::feishu::image::feedback_image_content(
+                            ctx.feishu_client,
+                            &feedback,
+                        )
+                        .await?;
 
-                                ctx.reply_feedback_id = Some(feedback.id);
-
-                                Ok(vec![MessageContent::Image { image_key }])
-                            }
-                            None => Ok(vec![MessageContent::Text {
-                                text: "该反馈没有附加图片".to_string(),
-                            }]),
+                        // 如果是图片则关联该图片消息和反馈id
+                        if matches!(&content, MessageContent::Image { .. }) {
+                            ctx.reply_feedback_id = Some(feedback.id);
                         }
+
+                        Ok(vec![content])
                     }
                     None => Ok(vec![MessageContent::Text {
                         text: "未找到该反馈".to_string(),
@@ -311,38 +309,4 @@ impl CommandHandler for FeedbackListCommand {
 
         Ok(vec![MessageContent::Card(card)])
     }
-}
-
-fn format_feedback_detail(
-    feedback: &crate::yqwork::models::FeedbackDetail,
-    replies: &[crate::yqwork::models::FeedbackReply],
-) -> String {
-    let mut text = format!(
-        "#{}\n学号：{}\n时间：{}\n描述：{}\n\n--- 回复列表 ---",
-        feedback.id,
-        feedback.stu_id.as_deref().unwrap_or("未提供"),
-        feedback.created_at.format("%Y-%m-%d %H:%M:%S"),
-        feedback.desc,
-    );
-
-    if replies.is_empty() {
-        text.push_str("\n暂无回复");
-    }
-
-    let mut ordered_replies: Vec<_> = replies.iter().collect();
-    ordered_replies.sort_by_key(|reply| (reply.created_at, reply.id));
-
-    for reply in ordered_replies {
-        text.push_str(&format!(
-            "\n[回复] {}: {}",
-            reply.created_at.format("%Y-%m-%d %H:%M"),
-            reply.msg.as_deref().unwrap_or(""),
-        ));
-    }
-
-    if feedback.img_url.is_some() {
-        text.push_str("\n\n（含有图片）");
-    }
-
-    text
 }

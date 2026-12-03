@@ -66,20 +66,56 @@ pub fn build_text_request(chat_id: &str, text: &str) -> anyhow::Result<SendMessa
     })
 }
 
-// 发送消息
+// 发送文字消息
 pub async fn send_text(
     client: &reqwest::Client,
     access_token: &str,
     chat_id: &str,
     text: &str,
 ) -> anyhow::Result<MessageReceipt> {
-    let text_request = build_text_request(chat_id, text)?;
+    let content = MessageContent::Text {
+        text: text.to_owned(),
+    };
+    send_message(client, access_token, chat_id, &content).await
+}
+
+// 构造不同类型的消息请求
+pub fn build_message_request(
+    chat_id: &str,
+    content: &MessageContent,
+) -> anyhow::Result<SendMessageRequest> {
+    if let MessageContent::Text { text } = content {
+        return build_text_request(chat_id, text);
+    }
+    if chat_id.trim().is_empty() {
+        anyhow::bail!("群id为空!");
+    }
+    let msg_type = match content {
+        MessageContent::Text { .. } => "text",
+        MessageContent::Image { .. } => "image",
+        MessageContent::Card(_) => "interactive",
+    };
+    Ok(SendMessageRequest {
+        receive_id: chat_id.to_owned(),
+        msg_type: msg_type.to_owned(),
+        content: serde_json::to_string(content)?,
+    })
+}
+
+// 发送消息
+pub async fn send_message(
+    client: &reqwest::Client,
+    access_token: &str,
+    chat_id: &str,
+    content: &MessageContent,
+) -> anyhow::Result<MessageReceipt> {
+    let request = build_message_request(chat_id, content)?;
 
     // 发送
     let post_response = client
         .post("https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id")
         .bearer_auth(access_token)
-        .json(&text_request)
+        .json(&request)
         .send()
         .await?
         .error_for_status()?;

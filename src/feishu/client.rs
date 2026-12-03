@@ -90,6 +90,16 @@ impl FeishuClient {
         crate::feishu::message::send_text(&self.http, &access_token, chat_id, text).await
     }
 
+    // 发送不同类型的群消息
+    pub async fn send_message(
+        &mut self,
+        chat_id: &str,
+        content: &crate::feishu::message::MessageContent,
+    ) -> anyhow::Result<crate::feishu::message::MessageReceipt> {
+        let access_token = self.get_access_token().await?;
+        crate::feishu::message::send_message(&self.http, &access_token, chat_id, content).await
+    }
+
     // 调用消息回复
     pub async fn reply_message(
         &mut self,

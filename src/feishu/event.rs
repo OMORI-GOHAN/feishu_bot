@@ -319,8 +319,9 @@ pub(crate) async fn process_events(
                         if let Err(error) = super::card::handle_card_action(
                             &incoming_action,
                             feishu_client,
-                            yqwork_client)
-                        .await {
+                            yqwork_client,
+                            storage,
+                        ).await {
                             report_operation_error(
                                 feishu_client,
                                 &incoming_action.message_id,

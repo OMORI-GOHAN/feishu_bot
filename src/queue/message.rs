@@ -1,4 +1,5 @@
 use crate::config::QueueMessageFormat;
+use crate::feishu::message::MessageContent;
 
 #[derive(serde::Deserialize)]
 struct FeedbackNotification {
@@ -8,26 +9,28 @@ struct FeedbackNotification {
     img_url: Option<String>,
 }
 
-// 将队列消息转换为正文和反馈关联id
+// 将队列消息转换为发送内容和反馈关联id
 pub(super) fn prepare_message(
     data: &[u8],
     format: QueueMessageFormat,
-) -> anyhow::Result<(String, Option<u32>)> {
+) -> anyhow::Result<(MessageContent, Option<u32>)> {
     match format {
-        QueueMessageFormat::Text => Ok((std::str::from_utf8(data)?.to_owned(), None)),
+        QueueMessageFormat::Text => Ok((
+            MessageContent::Text {
+                text: std::str::from_utf8(data)?.to_owned(),
+            },
+            None,
+        )),
         QueueMessageFormat::Feedback => {
             let feedback: FeedbackNotification = serde_json::from_slice(data)?;
             let feedback_id = u32::try_from(feedback.id)?;
-            let mut text = format!(
-                "收到新的反馈 #{}\n学号：{}\n描述：{}",
+            let card = crate::feishu::card::feedback_notification_card(
                 feedback_id,
-                feedback.stu_id.as_deref().unwrap_or("未提供"),
-                feedback.desc,
-            );
-            if feedback.img_url.is_some() {
-                text.push_str("\n\n（含有图片）");
-            }
-            Ok((text, Some(feedback_id)))
+                feedback.stu_id.as_deref(),
+                &feedback.desc,
+                feedback.img_url.is_some(),
+            )?;
+            Ok((MessageContent::Card(card), Some(feedback_id)))
         }
     }
 }
@@ -40,7 +43,7 @@ mod tests {
     fn plain_text_does_not_create_feedback_mapping() -> anyhow::Result<()> {
         let text = r#"{"id":5313,"desc":"普通文本中的JSON"}"#;
         let (body, feedback_id) = prepare_message(text.as_bytes(), QueueMessageFormat::Text)?;
-        assert_eq!(body, text);
+        assert!(matches!(body, MessageContent::Text { text: body } if body == text));
         assert_eq!(feedback_id, None);
         Ok(())
     }
@@ -56,9 +59,51 @@ mod tests {
         let (body, feedback_id) =
             prepare_message(&serde_json::to_vec(&payload)?, QueueMessageFormat::Feedback)?;
         assert_eq!(feedback_id, Some(5313));
+        let MessageContent::Card(card) = body else {
+            panic!("反馈通知应生成为卡片");
+        };
+        assert_eq!(card["header"]["title"]["content"], "收到新的反馈 #5313");
+        assert_eq!(card["body"]["elements"][0]["content"], "学号：20260001");
         assert_eq!(
-            body,
-            "收到新的反馈 #5313\n学号：20260001\n描述：第一行\n第二行\n\n（含有图片）"
+            card["body"]["elements"][1]["content"],
+            "**描述**\n第一行\n第二行\n\n（含有图片）"
+        );
+        let image_button = &card["body"]["elements"][2];
+        assert_eq!(image_button["disabled"], false);
+        assert_eq!(
+            image_button["behaviors"][0]["value"],
+            serde_json::json!({"action": "feedback_image", "feedback_id": 5313})
+        );
+        assert_eq!(
+            card["body"]["elements"][3]["behaviors"][0]["value"],
+            serde_json::json!({"action": "feedback_detail", "feedback_id": 5313})
+        );
+        // 检查发送类型和卡片正文的编码
+        let request = crate::feishu::message::build_message_request(
+            "test-chat",
+            &MessageContent::Card(card.clone()),
+        )?;
+        assert_eq!(request.msg_type, "interactive");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&request.content)?,
+            card
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn feedback_without_image_disables_image_button() -> anyhow::Result<()> {
+        let payload = br#"{"id":5313,"desc":"test"}"#;
+        let (body, feedback_id) = prepare_message(payload, QueueMessageFormat::Feedback)?;
+        assert_eq!(feedback_id, Some(5313));
+        let MessageContent::Card(card) = body else {
+            panic!("反馈通知应生成为卡片");
+        };
+        assert_eq!(card["body"]["elements"][0]["content"], "学号：未提供");
+        assert_eq!(card["body"]["elements"][2]["disabled"], true);
+        assert_eq!(
+            card["body"]["elements"][2]["text"]["content"],
+            "（未提供图片）"
         );
         Ok(())
     }

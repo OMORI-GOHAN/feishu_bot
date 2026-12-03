@@ -1,0 +1,47 @@
+{
+  "schema": "2.0",
+  "header": {
+    "title": {
+      "tag": "plain_text",
+      "content": ""
+    },
+    "template": "blue"
+  },
+  "body": {
+    "elements": [
+      {
+        "tag": "markdown",
+        "content": ""
+      },
+      {
+        "tag": "markdown",
+        "content": ""
+      },
+      {
+        "tag": "hr"
+      },
+      {
+        "tag": "markdown",
+        "content": ""
+      },
+      {
+        "tag": "button",
+        "text": {
+          "tag": "plain_text",
+          "content": "查看图片"
+        },
+        "disabled": true
+      },
+      {
+        "tag": "button",
+        "text": {
+          "tag": "plain_text",
+          "content": "刷新"
+        }
+      }
+    ]
+  },
+  "config": {
+    "update_multi": true
+  }
+}
