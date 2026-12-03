@@ -307,7 +307,11 @@ pub(crate) async fn process_events(
                                 &command,
                                 storage)
                             .await {
-                                eprintln!("错误: {error}");
+                                report_operation_error(
+                                    feishu_client,
+                                    &incoming_message.message_id,
+                                    &command.name, &error
+                                ).await;
                             }
                         }
                     },
@@ -317,7 +321,12 @@ pub(crate) async fn process_events(
                             feishu_client,
                             yqwork_client)
                         .await {
-                            eprintln!("错误：{error}");
+                            report_operation_error(
+                                feishu_client,
+                                &incoming_action.message_id,
+                                incoming_action.action.name(),
+                                &error
+                            ).await;
                         }
                     },
                     None => {
@@ -326,5 +335,25 @@ pub(crate) async fn process_events(
                 }
             }
         }
+    }
+}
+
+// 出现错误时发送错误信息
+async fn report_operation_error(
+    feishu_client: &mut crate::feishu::client::FeishuClient,
+    message_id: &str,
+    operation: &str,
+    error: &anyhow::Error,
+) {
+    eprintln!("{operation}失败：{error:#}");
+    let error_message_content = MessageContent::Text {
+        text: format!("执行{operation}时发生错误，请查看日志了解详情"),
+    };
+
+    if let Err(notice_error) = feishu_client
+        .reply_message(message_id, &error_message_content)
+        .await
+    {
+        eprintln!("错误提示发送失败: {notice_error}");
     }
 }

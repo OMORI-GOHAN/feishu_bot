@@ -9,6 +9,14 @@ pub enum CardAction {
     },
 }
 
+impl CardAction {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::FeedbackList { .. } => "查询反馈列表",
+        }
+    }
+}
+
 // 收到的卡片交互
 pub struct IncomingCardAction {
     pub message_id: String,     // 被点击的卡片id
