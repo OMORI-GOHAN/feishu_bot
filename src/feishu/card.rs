@@ -67,16 +67,39 @@ pub fn feedback_list_card(
     // 标题
     card["header"]["title"]["content"] = serde_json::json!(format!("反馈列表 · {status_text}"));
     // 总条数说明
-    card["body"]["elements"][0]["content"] =
+    card["body"]["elements"][1]["content"] =
         serde_json::json!(format!("共{}条反馈", feedbacks.count));
     // 页码
-    card["body"]["elements"][3]["columns"][1]["elements"][0]["content"] =
+    card["body"]["elements"][4]["columns"][1]["elements"][0]["content"] =
         serde_json::json!(format!("第 {page}/{total_page} 页"));
     // 正文
-    card["body"]["elements"][1]["content"] = serde_json::json!(content);
+    card["body"]["elements"][2]["content"] = serde_json::json!(content);
+
+    // 切换状态时回到第一页
+    for (index, target_status) in [0u32, 1, 3].into_iter().enumerate() {
+        let button = &mut card["body"]["elements"][0]["columns"][index]["elements"][0];
+        button["behaviors"] = serde_json::json!([
+            {
+                "type": "callback",
+                "value": {
+                    "action": "feedback_list",
+                    "status": target_status,
+                    "page": 1,
+                    "page_size": page_size
+                }
+            }
+        ]);
+        // 高亮并禁用当前状态
+        button["type"] = serde_json::json!(if target_status == status {
+            "primary"
+        } else {
+            "default"
+        });
+        button["disabled"] = serde_json::json!(target_status == status);
+    }
 
     // 动态设置按钮参数
-    let next_button = &mut card["body"]["elements"][3]["columns"][2]["elements"][0];
+    let next_button = &mut card["body"]["elements"][4]["columns"][2]["elements"][0];
     next_button["behaviors"] = serde_json::json!([
         {
             "type": "callback",
@@ -90,7 +113,7 @@ pub fn feedback_list_card(
     ]);
     next_button["disabled"] = serde_json::json!(page >= total_page);
 
-    let previous_button = &mut card["body"]["elements"][3]["columns"][0]["elements"][0];
+    let previous_button = &mut card["body"]["elements"][4]["columns"][0]["elements"][0];
     previous_button["behaviors"] = serde_json::json!([
         {
             "type": "callback",
