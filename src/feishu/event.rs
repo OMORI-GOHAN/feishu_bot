@@ -266,11 +266,19 @@ fn parse_card_action(event: &Event) -> anyhow::Result<Option<super::card::Incomi
 
     let action: super::card::CardAction = serde_json::from_value(value.clone())?;
 
+    let event_id = event
+        .payload
+        .pointer("/header/event_id")
+        .and_then(|value| value.as_str())
+        .ok_or_else(|| anyhow::anyhow!("卡片回调缺少event_id"))?
+        .to_owned();
+
     let incoming_action = super::card::IncomingCardAction {
         message_id,
         chat_id,
         sender_open_id,
         action,
+        event_id,
     };
 
     Ok(Some(incoming_action))
@@ -287,6 +295,13 @@ pub(crate) async fn process_events(
     // 创建并使用指令注册表
     let registry = crate::command::build_registry()?;
 
+    // 每小时清理过期事件(每一小时触发一次清理)
+    let mut cleanup_timer = tokio::time::interval(
+        std::time::Duration::from_secs(60 * 60),
+    );
+    cleanup_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+
     loop {
         tokio::select! {
             // 同时就绪时优先停止
@@ -295,10 +310,31 @@ pub(crate) async fn process_events(
             _ = shutdown.cancelled() => {
                 return Ok(());
             }
+
+            _ = cleanup_timer.tick() => {
+                // 计算截止时间并清理过期事件(每次清理事件触发将清理一周前的过期事件)
+                let cutoff = chrono::Utc::now().timestamp() - 7 * 24 * 60 * 60;
+                match storage.delete_received_events_before(cutoff).await {
+                    Ok(count) => {
+                        println!("清理了{count}条过期事件");
+                    },
+                    Err(error) => {
+                        eprintln!("过期事件清理失败，{error}");
+                    }
+                }
+            }
+
             item = message_rx.recv() => {
                 match item {
                     Some(IncomingEvent::Message(incoming_message)) => {
                         if let Some(command) = crate::command::parse_command(&incoming_message.text) {
+                            // 跳过重复消息
+                            let event_key = format!("message: {}", incoming_message.message_id);
+                            if !storage.claim_event(&event_key).await? {
+                                println!("跳过重复消息: {event_key}");
+                                continue;
+                            }
+
                             if let Err(error) = crate::command::execute_command(
                                 &registry,
                                 feishu_client,
@@ -316,6 +352,13 @@ pub(crate) async fn process_events(
                         }
                     },
                     Some(IncomingEvent::CardAction(incoming_action)) => {
+                        // 跳过重复消息
+                        let event_key = format!("card:{}", incoming_action.event_id);
+                        if !storage.claim_event(&event_key).await? {
+                            println!("跳过重复卡片事件: {event_key}");
+                            continue;
+                        }
+
                         if let Err(error) = super::card::handle_card_action(
                             &incoming_action,
                             feishu_client,

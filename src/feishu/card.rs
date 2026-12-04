@@ -31,6 +31,7 @@ pub struct IncomingCardAction {
     pub chat_id: String,        // 所在群
     pub sender_open_id: String, // 点击人
     pub action: CardAction,     // 解析好的动作
+    pub event_id: String,       // 本次点击事件的id
 }
 
 pub fn text_card(title: &str, content: &str) -> anyhow::Result<serde_json::Value> {
